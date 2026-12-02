@@ -510,10 +510,19 @@ ${approvedList}
         else if (fnCall.name === 'app_generic_action') { payload.app_name = fnCall.args?.app_name; }
 
         const toolResult = await callAndroidAutomation(payload);
+        const normalizedResponse =
+          toolResult && typeof toolResult === 'object' && !Array.isArray(toolResult)
+            ? toolResult
+            : { value: toolResult };
 
         STATE.chatHistory.push({
           role: 'function',
-          parts: [{ functionResponse: { name: fnCall.name, response: toolResult } }]
+          parts: [{
+            functionResponse: {
+              name: fnCall.name,
+              response: normalizedResponse
+            }
+          }]
         });
 
         response = await fetch(url, {
@@ -526,14 +535,24 @@ ${approvedList}
           })
         });
         data = await response.json();
+
+        if (!response.ok || data.error) {
+          const errMsg = data.error?.message || `HTTP ${response.status}`;
+          addMsg(`שגיאת API לאחר הפעלת כלי: ${errMsg}`, 'bot');
+          return;
+        }
+
         candidate = data.candidates?.[0]?.content;
       }
 
-      const replyText = candidate?.parts?.map(p => p.text).join('') || 'לא התקבל טקסט מהמודל.';
+      const finishReason = data.candidates?.[0]?.finishReason;
+      const replyText =
+        candidate?.parts?.map(p => p.text || '').join('').trim() ||
+        (finishReason ? `המודל סיים בסיבה: ${finishReason}` : 'לא התקבל טקסט מהמודל.');
+
       STATE.chatHistory.push({ role: 'model', parts: [{ text: replyText }] });
       addMsg(replyText, 'bot');
-      if (isVoice || STATE.isLive) speakHebrew(replyText);
-    } catch (e) {
+      if (isVoice || STATE.isLive) speakHebrew(replyText); catch (e) {
       STATE.chatHistory.pop();
       addMsg(`שגיאת רשת: ${e.message}`, 'sys');
     }
